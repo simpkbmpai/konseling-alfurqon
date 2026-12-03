@@ -15,6 +15,9 @@
       --supervisi-dark: #5b21b6;
       --supervisi-bg: #f5f3ff;
       --supervisi-border: #c4b5fd;
+      --alert-pimpinan: #b91c1c;
+      --alert-pimpinan-bg: #fff7ed;
+      --alert-pimpinan-border: #fdba74;
       --border: #d1d5db;
       --text: #1e293b;
       --muted: #64748b;
@@ -63,6 +66,29 @@
       font-family: inherit;
     }
     textarea { min-height: 80px; resize: vertical; }
+
+    /* Password Toggle */
+    .password-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .password-wrap input { padding-right: 44px; }
+    .toggle-pass-btn {
+      position: absolute;
+      right: 8px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      color: var(--muted);
+      padding: 4px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+    }
+    .toggle-pass-btn:hover { color: var(--primary); background: #f1f5f9; }
+
     .btn {
       display: inline-block;
       background: var(--primary);
@@ -82,6 +108,7 @@
     .btn-supervisi { background: var(--supervisi); }
     .btn-supervisi:hover { background: var(--supervisi-dark); }
     .btn-danger { background: var(--red); }
+    .btn-danger:hover { background: #991b1b; }
     .btn-outline { background: #fff; color: var(--primary); border: 1px solid var(--primary); }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .hidden { display: none; }
@@ -98,6 +125,44 @@
       border-radius: 10px;
       font-size: 13.5px;
       margin-bottom: 14px;
+    }
+
+    /* Panel Alert Pimpinan Khusus Psikolog */
+    .pimpinan-alert-box {
+      margin-top: 12px;
+      padding: 12px;
+      background: var(--alert-pimpinan-bg);
+      border: 1px solid var(--alert-pimpinan-border);
+      border-left: 4px solid var(--alert-pimpinan);
+      border-radius: 8px;
+    }
+    .pimpinan-alert-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #9a3412;
+      margin-bottom: 8px;
+    }
+    .pimpinan-alert-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .pimpinan-alert-row select {
+      flex: 1;
+      min-width: 210px;
+      background: #fff;
+      font-size: 13.5px;
+      padding: 8px 10px;
+    }
+    .alert-log-note {
+      background: #fff7ed;
+      border: 1px solid #fdba74;
+      border-left: 4px solid #c2410c;
+      padding: 8px 10px;
+      margin-top: 5px;
+      border-radius: 6px;
+      color: #7c2d12;
     }
 
     /* Triage Boxes */
@@ -232,7 +297,15 @@
       </div>
       <div class="form-group">
         <label for="pInput">Password</label>
-        <input type="password" id="pInput" placeholder="Masukkan password" autocomplete="current-password" />
+        <div class="password-wrap">
+          <input type="password" id="pInput" placeholder="Masukkan password" autocomplete="current-password" />
+          <button type="button" class="toggle-pass-btn" id="togglePassBtn" onclick="togglePassword()" title="Lihat / Sembunyikan Password" aria-label="Lihat atau sembunyikan password">
+            <svg id="eyeIcon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+          </button>
+        </div>
       </div>
       <button class="btn" id="loginBtn" onclick="handleLogin()">Masuk</button>
       <div id="loginMsg" class="msg-err"></div>
@@ -264,10 +337,11 @@
           <div class="form-group">
             <label for="fMarhalah">Marhalah *</label>
             <select id="fMarhalah">
+              <option value="TK">TK</option>
               <option value="SD">SD</option>
               <option value="SMP">SMP</option>
               <option value="SMA">SMA</option>
-              <option value="ALI">ALI / Diploma</option>
+              <option value="ALI">ALI / AI</option>
             </select>
           </div>
         </div>
@@ -327,9 +401,22 @@
   <script>
     const GAS_URL = "https://script.google.com/macros/s/AKfycbyymDLWIw0HBgAo7bqjiD651YY6N1DuXNrp15kn1vGUjn8stPZi5A7Tnt48nxtFEGno/exec";
 
+    // OPSIONAL: Isi nomor WA Pimpinan dengan format 628xxx (tanpa tanda + atau spasi).
+    // Jika dikosongkan (""), tombol akan membuka WhatsApp agar Anda bebas memilih kontaknya langsung.
+    const PIMPINAN_WA = {
+      "Kepala Sekolah TK": "",
+      "Kepala Sekolah SD": "",
+      "Kepala Sekolah SMP": "",
+      "Kepala Sekolah SMA": "",
+      "Kepala Sekolah ALI / AI": "",
+      "MUDIR": "",
+      "MUDIR AM": ""
+    };
+
     let currentUser = null;
     let currentPass = "";
     let activeTriageZone = "HIJAU";
+    let ticketsMap = {};
 
     const LEVEL_NAMES = {
       1: "Level 1 (Guru / Musrif)",
@@ -340,6 +427,25 @@
       6: "Level 6 (Konselor / Psikolog)"
     };
 
+    function togglePassword() {
+      const pInput = document.getElementById("pInput");
+      const eyeIcon = document.getElementById("eyeIcon");
+      if (pInput.type === "password") {
+        pInput.type = "text";
+        eyeIcon.innerHTML = `
+          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+          <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+          <line x1="1" y1="1" x2="23" y2="23"></line>
+        `;
+      } else {
+        pInput.type = "password";
+        eyeIcon.innerHTML = `
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        `;
+      }
+    }
+
     async function postApi(payload) {
       const res = await fetch(GAS_URL, {
         method: "POST",
@@ -349,23 +455,33 @@
       return await res.json();
     }
 
-    function parseSupervisiLog(l) {
+    function parseSpecialLog(l) {
       const raw = l.catatan_umum || "";
-      // Format baru: [MASUKAN SUPERVISI | Level X (...) | Nama Pengirim] Isi pesan
+      // Format Alert Pimpinan
+      const matchAlert = raw.match(/^\[ALERT PIMPINAN \| ([^|]+) \| ([^\]]+)\]\s*([\s\S]*)$/);
+      if (matchAlert) {
+        return {
+          type: "ALERT",
+          targetPimpinan: matchAlert[1].trim(),
+          namaPengirim: matchAlert[2].trim(),
+          isiPesan: matchAlert[3].trim()
+        };
+      }
+      // Format Masukan Supervisi Baru
       const matchBaru = raw.match(/^\[MASUKAN SUPERVISI \| ([^|]+) \| ([^\]]+)\]\s*([\s\S]*)$/);
       if (matchBaru) {
         return {
-          isSupervisi: true,
+          type: "SUPERVISI",
           levelText: matchBaru[1].trim(),
           namaPengirim: matchBaru[2].trim(),
           isiPesan: matchBaru[3].trim()
         };
       }
-      // Format lama: [MASUKAN SUPERVISI - Level X (...)] Isi pesan
+      // Format Masukan Supervisi Lama
       const matchLama = raw.match(/^\[MASUKAN SUPERVISI - ([^\]]+)\]\s*([\s\S]*)$/);
       if (matchLama) {
         return {
-          isSupervisi: true,
+          type: "SUPERVISI",
           levelText: matchLama[1].trim(),
           namaPengirim: l.oleh_nama || "Konselor",
           isiPesan: matchLama[2].trim()
@@ -373,13 +489,13 @@
       }
       if (l.aksi === "REKOMENDASI") {
         return {
-          isSupervisi: true,
+          type: "SUPERVISI",
           levelText: LEVEL_NAMES[6],
           namaPengirim: l.oleh_nama || "Konselor / Psikolog",
           isiPesan: raw
         };
       }
-      return { isSupervisi: false };
+      return { type: "NORMAL" };
     }
 
     async function handleLogin() {
@@ -405,7 +521,7 @@
         document.getElementById("dispMeta").textContent =
           `${currentUser.role || ""} • ${LEVEL_NAMES[currentUser.level] || "Level " + currentUser.level} • Marhalah: ${currentUser.marhalah || "-"}`;
 
-        if (["SD", "SMP", "SMA", "ALI"].includes(currentUser.marhalah)) {
+        if (["TK", "SD", "SMP", "SMA", "ALI"].includes(currentUser.marhalah)) {
           document.getElementById("fMarhalah").value = currentUser.marhalah;
         }
         loadTickets();
@@ -420,9 +536,12 @@
     function handleLogout() {
       currentUser = null;
       currentPass = "";
+      ticketsMap = {};
       document.getElementById("dashPanel").classList.add("hidden");
       document.getElementById("loginPanel").classList.remove("hidden");
-      document.getElementById("pInput").value = "";
+      const pInput = document.getElementById("pInput");
+      pInput.value = "";
+      if (pInput.type === "text") togglePassword();
     }
 
     function toggleCreateForm(show) {
@@ -519,6 +638,7 @@
       wrap.innerHTML = "Memuat daftar kasus...";
       notifBox.classList.add("hidden");
       notifBox.innerHTML = "";
+      ticketsMap = {};
 
       try {
         const res = await postApi({ action: "get_tickets", username: currentUser.username, password: currentPass });
@@ -535,12 +655,13 @@
         let totalKasusAdaMasukan = 0;
 
         list.forEach(t => {
+          ticketsMap[t.id_tiket] = t;
           const logs = t.logs || [];
           let latestSupervisiInfo = null;
 
           const logsHtml = logs.map(l => {
-            const parsed = parseSupervisiLog(l);
-            if (parsed.isSupervisi) {
+            const parsed = parseSpecialLog(l);
+            if (parsed.type === "SUPERVISI") {
               latestSupervisiInfo = parsed;
             }
 
@@ -548,13 +669,24 @@
               ? `<strong>${l.oleh_nama || ""}</strong>${l.oleh_role ? ` (${l.oleh_role})` : ""} • `
               : "";
 
-            const kontenCatatan = parsed.isSupervisi
-              ? `<div class="supervisi-note">
-                   <strong>🔔 MASUKAN DARI ${parsed.levelText.toUpperCase()}</strong>
-                   <div class="supervisi-meta">Identitas: <strong>${parsed.namaPengirim}</strong></div>
-                   <div>${parsed.isiPesan}</div>
-                 </div>`
-              : `<em>[${l.aksi}]</em> ${l.catatan_umum}`;
+            let kontenCatatan = `<em>[${l.aksi}]</em> ${l.catatan_umum}`;
+            if (parsed.type === "SUPERVISI") {
+              kontenCatatan = `
+                <div class="supervisi-note">
+                  <strong>🔔 MASUKAN DARI ${parsed.levelText.toUpperCase()}</strong>
+                  <div class="supervisi-meta">Identitas: <strong>${parsed.namaPengirim}</strong></div>
+                  <div>${parsed.isiPesan}</div>
+                </div>
+              `;
+            } else if (parsed.type === "ALERT") {
+              kontenCatatan = `
+                <div class="alert-log-note">
+                  <strong>🚨 ALERT KETUNTASAN DIKIRIM KE: ${parsed.targetPimpinan.toUpperCase()}</strong>
+                  <div style="font-size:11.5px; margin:2px 0 5px;">Pengirim: <strong>${parsed.namaPengirim} (Psikolog Level 6)</strong></div>
+                  <div>${parsed.isiPesan}</div>
+                </div>
+              `;
+            }
 
             return `
               <div class="log-item">
@@ -579,6 +711,10 @@
           const badgeSupervisiText = hasSupervisi
             ? `🔔 MASUKAN ${latestSupervisiInfo.levelText.split("(")[0].trim().toUpperCase()} (${latestSupervisiInfo.namaPengirim})`
             : "";
+
+          const pimpinanOptions = Object.keys(PIMPINAN_WA)
+            .map(nama => `<option value="${nama}">${nama}</option>`)
+            .join("");
 
           card.innerHTML = `
             <div class="ticket-header">
@@ -610,12 +746,23 @@
                     <strong>Mode Supervisi (${LEVEL_NAMES[userLevel] || "Level " + userLevel} — ${currentUser.nama_lengkap || currentUser.username}):</strong> Anda dapat memberikan masukan atau arahan pendekatan langsung tanpa mengubah posisi level kasus ini.
                   </div>
                 ` : ""}
-                <textarea id="note_${t.id_tiket}" placeholder="${isHigherLevel ? "Tulis masukan / arahan supervisi untuk pembina di level bawah..." : "Tulis catatan pendampingan / rekomendasi praktis yang bisa dibaca pembina..."}"></textarea>
+                <textarea id="note_${t.id_tiket}" placeholder="${isHigherLevel ? "Tulis masukan / arahan supervisi atau pesan alert untuk pimpinan..." : "Tulis catatan pendampingan / rekomendasi praktis yang bisa dibaca pembina..."}"></textarea>
                 ${isPsikolog ? `<textarea id="priv_${t.id_tiket}" style="margin-top:6px; border-color:#be185d;" placeholder="[KHUSUS PSIKOLOG] Catatan klinis privat (hanya bisa dibaca Level 6)..."></textarea>` : ""}
                 <div style="margin-top:6px;">
                   ${isHigherLevel ? `<button class="btn btn-supervisi" onclick="sendSupervisi('${t.id_tiket}')">Kirim Masukan Supervisi</button>` : `<button class="btn" onclick="updateTicket('${t.id_tiket}', 'TANGANI')">Simpan Catatan</button>`}
                   ${userLevel < 6 ? `<button class="btn btn-accent" onclick="updateTicket('${t.id_tiket}', 'ESKALASI')">Eskalasi ke Level Atas</button>` : `<button class="btn btn-accent" onclick="updateTicket('${t.id_tiket}', 'REKOMENDASI')">Kirim Rekomendasi ke Pembina</button>`}
                   <button class="btn btn-outline" onclick="updateTicket('${t.id_tiket}', 'SELESAI')">Tandai Selesai</button>
+                </div>
+              </div>
+            ` : ""}
+            ${isPsikolog ? `
+              <div class="pimpinan-alert-box">
+                <div class="pimpinan-alert-title">🚨 Alert & Link Ketuntasan Kasus ke Pimpinan (Khusus Psikolog Level 6)</div>
+                <div class="pimpinan-alert-row">
+                  <select id="alertTarget_${t.id_tiket}">
+                    ${pimpinanOptions}
+                  </select>
+                  <button class="btn btn-danger" style="margin-top:0;" onclick="sendPimpinanAlert('${t.id_tiket}')">🔔 Kirim Alert & Link via WhatsApp</button>
                 </div>
               </div>
             ` : ""}
@@ -629,6 +776,55 @@
         }
       } catch (e) {
         wrap.innerHTML = "<div class='msg-err'>Gagal memuat daftar kasus.</div>";
+      }
+    }
+
+    async function sendPimpinanAlert(idTiket) {
+      const t = ticketsMap[idTiket];
+      if (!t) return;
+
+      const targetSelect = document.getElementById("alertTarget_" + idTiket);
+      const targetPimpinan = targetSelect ? targetSelect.value : "MUDIR";
+      const noteEl = document.getElementById("note_" + idTiket);
+      const catatanPsikolog = (noteEl && noteEl.value.trim())
+        ? noteEl.value.trim()
+        : (t.rekomendasi_akhir || "Mohon arahan dan dukungan kebijakan pimpinan untuk ketuntasan penanganan kasus santri ini.");
+
+      const namaPsikolog = currentUser.nama_lengkap || currentUser.username || "Psikolog";
+      const appLink = window.location.href;
+
+      const waMessage =
+        `*[ALERT KETUNTASAN KASUS KONSELING - PP AL FURQON]*\n` +
+        `Kepada Yth: *${targetPimpinan}*\n\n` +
+        `ID Kasus: ${t.id_tiket}\n` +
+        `Santri: *${t.nama_santri}* (${t.marhalah} • ${t.kelas_kamar || "-"})\n` +
+        `Status Triage: ${t.zona_triage} | Status: ${t.status}\n` +
+        `Ringkasan: ${t.ringkasan_masalah}\n\n` +
+        `*Catatan/Rekomendasi Psikolog (${namaPsikolog}):*\n` +
+        `${catatanPsikolog}\n\n` +
+        `Tautan Sistem Pendampingan:\n${appLink}`;
+
+      const nomorWa = PIMPINAN_WA[targetPimpinan] || "";
+      const waUrl = `https://wa.me/${nomorWa}?text=${encodeURIComponent(waMessage)}`;
+      window.open(waUrl, "_blank");
+
+      // Simpan jejak pengiriman Alert ke Riwayat Penanganan (jika kasus belum selesai)
+      if (t.status !== "SELESAI") {
+        const logText = `[ALERT PIMPINAN | ${targetPimpinan} | ${namaPsikolog}] ${catatanPsikolog}`;
+        try {
+          await postApi({
+            action: "update_ticket",
+            username: currentUser.username,
+            password: currentPass,
+            id_tiket: idTiket,
+            aksi: "TANGANI",
+            catatan_umum: logText,
+            catatan_privat_psikolog: ""
+          });
+          loadTickets();
+        } catch (e) {
+          console.error("Gagal mencatat riwayat alert:", e);
+        }
       }
     }
 
