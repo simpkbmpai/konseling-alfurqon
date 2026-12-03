@@ -11,6 +11,8 @@
       --primary: #1b4332;
       --primary-dark: #102a1f;
       --accent: #b45309;
+      --supervisi: #0f766e;
+      --supervisi-dark: #115e59;
       --border: #d1d5db;
       --text: #1e293b;
       --muted: #64748b;
@@ -75,6 +77,8 @@
     }
     .btn:hover { background: var(--primary-dark); }
     .btn-accent { background: var(--accent); }
+    .btn-supervisi { background: var(--supervisi); }
+    .btn-supervisi:hover { background: var(--supervisi-dark); }
     .btn-danger { background: var(--red); }
     .btn-outline { background: #fff; color: var(--primary); border: 1px solid var(--primary); }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -151,6 +155,23 @@
     }
     .log-item { border-bottom: 1px dashed #cbd5e1; padding: 6px 0; }
     .log-item:last-child { border-bottom: none; }
+    .supervisi-note {
+      background: #f0fdfa;
+      border-left: 3px solid var(--supervisi);
+      padding: 8px 10px;
+      margin-top: 4px;
+      border-radius: 6px;
+      color: #134e4a;
+    }
+    .supervisi-banner {
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      color: #115e59;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      margin-bottom: 8px;
+    }
     .private-note {
       background: #fdf2f8;
       border-left: 3px solid #be185d;
@@ -441,20 +462,31 @@
         }
 
         wrap.innerHTML = "";
+        const userLevel = Number(currentUser.level) || 0;
+
         list.forEach(t => {
           const card = document.createElement("div");
           card.className = "ticket-card";
 
-          const logsHtml = (t.logs || []).map(l => `
-            <div class="log-item">
-              <strong>${l.oleh_nama}</strong> (${l.oleh_role}) • <span style="color:var(--muted);">${l.timestamp}</span><br/>
-              <em>[${l.aksi}]</em> ${l.catatan_umum}
-              ${l.catatan_privat_psikolog ? `<div class="private-note"><strong>Catatan Klinis Privat (Psikolog):</strong> ${l.catatan_privat_psikolog}</div>` : ""}
-            </div>
-          `).join("");
-
-          const isPsikolog = Number(currentUser.level) === 6;
+          const ticketLevel = Number(t.level_saat_ini) || 1;
+          const isHigherLevel = userLevel > ticketLevel;
+          const isPsikolog = userLevel === 6;
           const canUpdate = t.status !== "SELESAI";
+
+          const logsHtml = (t.logs || []).map(l => {
+            const isSupervisiLog = (l.catatan_umum || "").includes("[MASUKAN SUPERVISI") || l.aksi === "REKOMENDASI";
+            const kontenCatatan = isSupervisiLog
+              ? `<div class="supervisi-note"><strong>Arahan / Masukan Konselor:</strong><br/>${l.catatan_umum}</div>`
+              : `<em>[${l.aksi}]</em> ${l.catatan_umum}`;
+
+            return `
+              <div class="log-item">
+                <strong>${l.oleh_nama}</strong> (${l.oleh_role}) • <span style="color:var(--muted);">${l.timestamp}</span><br/>
+                ${kontenCatatan}
+                ${l.catatan_privat_psikolog ? `<div class="private-note"><strong>Catatan Klinis Privat (Psikolog):</strong> ${l.catatan_privat_psikolog}</div>` : ""}
+              </div>
+            `;
+          }).join("");
 
           card.innerHTML = `
             <div class="ticket-header">
@@ -480,11 +512,16 @@
             </div>
             ${canUpdate ? `
               <div style="margin-top:10px; padding-top:10px; border-top:1px solid #e2e8f0;">
-                <textarea id="note_${t.id_tiket}" placeholder="Tulis catatan pendampingan / rekomendasi praktis yang bisa dibaca pembina..."></textarea>
+                ${isHigherLevel ? `
+                  <div class="supervisi-banner">
+                    <strong>Mode Supervisi (${LEVEL_NAMES[userLevel] || "Level " + userLevel}):</strong> Anda dapat memberikan masukan atau arahan pendekatan langsung tanpa mengubah posisi level kasus ini.
+                  </div>
+                ` : ""}
+                <textarea id="note_${t.id_tiket}" placeholder="${isHigherLevel ? "Tulis masukan / arahan supervisi untuk pembina di level bawah..." : "Tulis catatan pendampingan / rekomendasi praktis yang bisa dibaca pembina..."}"></textarea>
                 ${isPsikolog ? `<textarea id="priv_${t.id_tiket}" style="margin-top:6px; border-color:#be185d;" placeholder="[KHUSUS PSIKOLOG] Catatan klinis privat (hanya bisa dibaca Level 6)..."></textarea>` : ""}
                 <div style="margin-top:6px;">
-                  <button class="btn" onclick="updateTicket('${t.id_tiket}', 'TANGANI')">Simpan Catatan</button>
-                  ${Number(currentUser.level) < 6 ? `<button class="btn btn-accent" onclick="updateTicket('${t.id_tiket}', 'ESKALASI')">Eskalasi ke Level Atas</button>` : `<button class="btn btn-accent" onclick="updateTicket('${t.id_tiket}', 'REKOMENDASI')">Kirim Rekomendasi ke Pembina</button>`}
+                  ${isHigherLevel ? `<button class="btn btn-supervisi" onclick="sendSupervisi('${t.id_tiket}')">Kirim Masukan Supervisi</button>` : `<button class="btn" onclick="updateTicket('${t.id_tiket}', 'TANGANI')">Simpan Catatan</button>`}
+                  ${userLevel < 6 ? `<button class="btn btn-accent" onclick="updateTicket('${t.id_tiket}', 'ESKALASI')">Eskalasi ke Level Atas</button>` : `<button class="btn btn-accent" onclick="updateTicket('${t.id_tiket}', 'REKOMENDASI')">Kirim Rekomendasi ke Pembina</button>`}
                   <button class="btn btn-outline" onclick="updateTicket('${t.id_tiket}', 'SELESAI')">Tandai Selesai</button>
                 </div>
               </div>
@@ -494,6 +531,37 @@
         });
       } catch (e) {
         wrap.innerHTML = "<div class='msg-err'>Gagal memuat daftar kasus.</div>";
+      }
+    }
+
+    async function sendSupervisi(idTiket) {
+      const noteEl = document.getElementById("note_" + idTiket);
+      const privEl = document.getElementById("priv_" + idTiket);
+      const isiCatatan = noteEl ? noteEl.value.trim() : "";
+      const catatan_privat_psikolog = privEl ? privEl.value.trim() : "";
+
+      if (!isiCatatan) {
+        alert("Mohon isi masukan atau arahan supervisi terlebih dahulu.");
+        return;
+      }
+
+      const labelLevel = LEVEL_NAMES[currentUser.level] || ("Level " + currentUser.level);
+      const catatan_umum = `[MASUKAN SUPERVISI - ${labelLevel}] ${isiCatatan}`;
+
+      try {
+        const res = await postApi({
+          action: "update_ticket",
+          username: currentUser.username,
+          password: currentPass,
+          id_tiket: idTiket,
+          aksi: "TANGANI",
+          catatan_umum: catatan_umum,
+          catatan_privat_psikolog: catatan_privat_psikolog
+        });
+        if (!res.ok) { alert(res.message || "Gagal mengirim masukan supervisi."); return; }
+        loadTickets();
+      } catch (e) {
+        alert("Gagal terhubung ke server.");
       }
     }
 
