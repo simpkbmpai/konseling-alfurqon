@@ -188,6 +188,12 @@
       border-radius: 6px;
       color: #4c1d95;
     }
+    .supervisi-meta {
+      font-size: 11.5px;
+      color: #5b21b6;
+      margin-top: 2px;
+      margin-bottom: 5px;
+    }
     .supervisi-banner {
       background: var(--supervisi-bg);
       border: 1px solid var(--supervisi-border);
@@ -343,6 +349,39 @@
       return await res.json();
     }
 
+    function parseSupervisiLog(l) {
+      const raw = l.catatan_umum || "";
+      // Format baru: [MASUKAN SUPERVISI | Level X (...) | Nama Pengirim] Isi pesan
+      const matchBaru = raw.match(/^\[MASUKAN SUPERVISI \| ([^|]+) \| ([^\]]+)\]\s*([\s\S]*)$/);
+      if (matchBaru) {
+        return {
+          isSupervisi: true,
+          levelText: matchBaru[1].trim(),
+          namaPengirim: matchBaru[2].trim(),
+          isiPesan: matchBaru[3].trim()
+        };
+      }
+      // Format lama: [MASUKAN SUPERVISI - Level X (...)] Isi pesan
+      const matchLama = raw.match(/^\[MASUKAN SUPERVISI - ([^\]]+)\]\s*([\s\S]*)$/);
+      if (matchLama) {
+        return {
+          isSupervisi: true,
+          levelText: matchLama[1].trim(),
+          namaPengirim: l.oleh_nama || "Konselor",
+          isiPesan: matchLama[2].trim()
+        };
+      }
+      if (l.aksi === "REKOMENDASI") {
+        return {
+          isSupervisi: true,
+          levelText: LEVEL_NAMES[6],
+          namaPengirim: l.oleh_nama || "Konselor / Psikolog",
+          isiPesan: raw
+        };
+      }
+      return { isSupervisi: false };
+    }
+
     async function handleLogin() {
       const u = document.getElementById("uInput").value.trim();
       const p = document.getElementById("pInput").value;
@@ -362,9 +401,9 @@
 
         document.getElementById("loginPanel").classList.add("hidden");
         document.getElementById("dashPanel").classList.remove("hidden");
-        document.getElementById("dispName").textContent = currentUser.nama_lengkap;
+        document.getElementById("dispName").textContent = currentUser.nama_lengkap || currentUser.username;
         document.getElementById("dispMeta").textContent =
-          `${currentUser.role} • ${LEVEL_NAMES[currentUser.level] || "Level " + currentUser.level} • Marhalah: ${currentUser.marhalah}`;
+          `${currentUser.role || ""} • ${LEVEL_NAMES[currentUser.level] || "Level " + currentUser.level} • Marhalah: ${currentUser.marhalah || "-"}`;
 
         if (["SD", "SMP", "SMA", "ALI"].includes(currentUser.marhalah)) {
           document.getElementById("fMarhalah").value = currentUser.marhalah;
@@ -453,7 +492,7 @@
         let waHtml = "";
         if (res.zona_triage === "MERAH") {
           const waText = encodeURIComponent(
-            `[DARURAT PFA - ZONA MERAH]\nID Tiket: ${res.id_tiket}\nSantri: ${nama_santri} (${marhalah} - ${kelas_kamar})\nPelapor: ${currentUser.nama_lengkap}\nMohon segera penanganan Kesantrian Pusat / Psikolog.`
+            `[DARURAT PFA - ZONA MERAH]\nID Tiket: ${res.id_tiket}\nSantri: ${nama_santri} (${marhalah} - ${kelas_kamar})\nPelapor: ${currentUser.nama_lengkap || currentUser.username}\nMohon segera penanganan Kesantrian Pusat / Psikolog.`
           );
           waHtml = `<br/><a class="btn btn-danger" style="margin-top:8px;" target="_blank" href="https://wa.me/?text=${waText}">Kirim Peringatan Cepat via WhatsApp</a>`;
         }
@@ -497,9 +536,36 @@
 
         list.forEach(t => {
           const logs = t.logs || [];
-          const hasSupervisi = logs.some(l =>
-            (l.catatan_umum || "").includes("[MASUKAN SUPERVISI") || l.aksi === "REKOMENDASI"
-          );
+          let latestSupervisiInfo = null;
+
+          const logsHtml = logs.map(l => {
+            const parsed = parseSupervisiLog(l);
+            if (parsed.isSupervisi) {
+              latestSupervisiInfo = parsed;
+            }
+
+            const headerOleh = (l.oleh_nama || l.oleh_role)
+              ? `<strong>${l.oleh_nama || ""}</strong>${l.oleh_role ? ` (${l.oleh_role})` : ""} • `
+              : "";
+
+            const kontenCatatan = parsed.isSupervisi
+              ? `<div class="supervisi-note">
+                   <strong>🔔 MASUKAN DARI ${parsed.levelText.toUpperCase()}</strong>
+                   <div class="supervisi-meta">Identitas: <strong>${parsed.namaPengirim}</strong></div>
+                   <div>${parsed.isiPesan}</div>
+                 </div>`
+              : `<em>[${l.aksi}]</em> ${l.catatan_umum}`;
+
+            return `
+              <div class="log-item">
+                ${headerOleh}<span style="color:var(--muted);">${l.timestamp}</span><br/>
+                ${kontenCatatan}
+                ${l.catatan_privat_psikolog ? `<div class="private-note"><strong>Catatan Klinis Privat (Psikolog):</strong> ${l.catatan_privat_psikolog}</div>` : ""}
+              </div>
+            `;
+          }).join("");
+
+          const hasSupervisi = latestSupervisiInfo !== null;
           if (hasSupervisi) totalKasusAdaMasukan++;
 
           const card = document.createElement("div");
@@ -510,30 +576,19 @@
           const isPsikolog = userLevel === 6;
           const canUpdate = t.status !== "SELESAI";
 
-          const logsHtml = logs.map(l => {
-            const isSupervisiLog = (l.catatan_umum || "").includes("[MASUKAN SUPERVISI") || l.aksi === "REKOMENDASI";
-            const kontenCatatan = isSupervisiLog
-              ? `<div class="supervisi-note"><strong>🔔 MASUKAN DARI LEVEL LEBIH TINGGI</strong><br/>${l.catatan_umum}</div>`
-              : `<em>[${l.aksi}]</em> ${l.catatan_umum}`;
-
-            return `
-              <div class="log-item">
-                <strong>${l.oleh_nama}</strong> (${l.oleh_role}) • <span style="color:var(--muted);">${l.timestamp}</span><br/>
-                ${kontenCatatan}
-                ${l.catatan_privat_psikolog ? `<div class="private-note"><strong>Catatan Klinis Privat (Psikolog):</strong> ${l.catatan_privat_psikolog}</div>` : ""}
-              </div>
-            `;
-          }).join("");
+          const badgeSupervisiText = hasSupervisi
+            ? `🔔 MASUKAN ${latestSupervisiInfo.levelText.split("(")[0].trim().toUpperCase()} (${latestSupervisiInfo.namaPengirim})`
+            : "";
 
           card.innerHTML = `
             <div class="ticket-header">
               <div>
                 <strong style="font-size:15px;">${t.nama_santri}</strong>
                 <span style="font-size:12.5px; color:var(--muted);">(${t.marhalah} • ${t.kelas_kamar || "-"})</span><br/>
-                <span style="font-size:12px; color:var(--muted);">ID: ${t.id_tiket} • Pelapor: ${t.pelapor_nama} • Posisi: <strong>${LEVEL_NAMES[t.level_saat_ini] || "Level " + t.level_saat_ini}</strong></span>
+                <span style="font-size:12px; color:var(--muted);">ID: ${t.id_tiket} • Pelapor: ${t.pelapor_nama || "-"} • Posisi: <strong>${LEVEL_NAMES[t.level_saat_ini] || "Level " + t.level_saat_ini}</strong></span>
               </div>
               <div style="text-align:right;">
-                ${hasSupervisi ? `<span class="badge b-SUPERVISI">🔔 ADA MASUKAN LEVEL ATAS</span> ` : ""}
+                ${hasSupervisi ? `<span class="badge b-SUPERVISI">${badgeSupervisiText}</span> ` : ""}
                 <span class="badge b-${t.zona_triage}">TRIAGE ${t.zona_triage}</span>
                 <span class="badge b-${t.status}">${t.status}</span>
               </div>
@@ -552,7 +607,7 @@
               <div style="margin-top:10px; padding-top:10px; border-top:1px solid #e2e8f0;">
                 ${isHigherLevel ? `
                   <div class="supervisi-banner">
-                    <strong>Mode Supervisi (${LEVEL_NAMES[userLevel] || "Level " + userLevel}):</strong> Anda dapat memberikan masukan atau arahan pendekatan langsung tanpa mengubah posisi level kasus ini.
+                    <strong>Mode Supervisi (${LEVEL_NAMES[userLevel] || "Level " + userLevel} — ${currentUser.nama_lengkap || currentUser.username}):</strong> Anda dapat memberikan masukan atau arahan pendekatan langsung tanpa mengubah posisi level kasus ini.
                   </div>
                 ` : ""}
                 <textarea id="note_${t.id_tiket}" placeholder="${isHigherLevel ? "Tulis masukan / arahan supervisi untuk pembina di level bawah..." : "Tulis catatan pendampingan / rekomendasi praktis yang bisa dibaca pembina..."}"></textarea>
@@ -589,7 +644,8 @@
       }
 
       const labelLevel = LEVEL_NAMES[currentUser.level] || ("Level " + currentUser.level);
-      const catatan_umum = `[MASUKAN SUPERVISI - ${labelLevel}] ${isiCatatan}`;
+      const namaPengirim = currentUser.nama_lengkap || currentUser.username || "Konselor";
+      const catatan_umum = `[MASUKAN SUPERVISI | ${labelLevel} | ${namaPengirim}] ${isiCatatan}`;
 
       try {
         const res = await postApi({
