@@ -11,8 +11,10 @@
       --primary: #1b4332;
       --primary-dark: #102a1f;
       --accent: #b45309;
-      --supervisi: #0f766e;
-      --supervisi-dark: #115e59;
+      --supervisi: #6d28d9;
+      --supervisi-dark: #5b21b6;
+      --supervisi-bg: #f5f3ff;
+      --supervisi-border: #c4b5fd;
       --border: #d1d5db;
       --text: #1e293b;
       --muted: #64748b;
@@ -86,6 +88,18 @@
     .msg-err { color: var(--red); font-size: 13px; font-weight: 600; margin-top: 8px; }
     .msg-ok { color: var(--green); font-size: 13px; font-weight: 600; margin-top: 8px; }
 
+    /* Banner Pemberitahuan Masukan Level Atas */
+    .notif-supervisi-global {
+      background: var(--supervisi-bg);
+      border: 1.5px solid var(--supervisi-border);
+      border-left: 5px solid var(--supervisi);
+      color: #4c1d95;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      margin-bottom: 14px;
+    }
+
     /* Triage Boxes */
     .triage-section {
       border: 1px solid #e2e8f0;
@@ -124,6 +138,10 @@
       margin-bottom: 12px;
       background: #fcfdfd;
     }
+    .ticket-has-supervisi {
+      border-left: 5px solid var(--supervisi);
+      background: #fdfcff;
+    }
     .ticket-header {
       display: flex;
       justify-content: space-between;
@@ -139,12 +157,18 @@
       font-size: 11.5px;
       font-weight: 700;
       text-transform: uppercase;
+      margin-bottom: 4px;
     }
     .b-MERAH { background: #fee2e2; color: var(--red); }
     .b-KUNING { background: #fef3c7; color: var(--yellow); }
     .b-HIJAU { background: #dcfce7; color: var(--green); }
     .b-PROSES { background: #e0f2fe; color: #0369a1; }
     .b-SELESAI { background: #e2e8f0; color: #334155; }
+    .b-SUPERVISI {
+      background: #ede9fe;
+      color: var(--supervisi);
+      border: 1px solid var(--supervisi-border);
+    }
     .log-box {
       background: #f8fafc;
       border: 1px solid #e2e8f0;
@@ -156,17 +180,18 @@
     .log-item { border-bottom: 1px dashed #cbd5e1; padding: 6px 0; }
     .log-item:last-child { border-bottom: none; }
     .supervisi-note {
-      background: #f0fdfa;
-      border-left: 3px solid var(--supervisi);
+      background: var(--supervisi-bg);
+      border: 1px solid var(--supervisi-border);
+      border-left: 4px solid var(--supervisi);
       padding: 8px 10px;
-      margin-top: 4px;
+      margin-top: 5px;
       border-radius: 6px;
-      color: #134e4a;
+      color: #4c1d95;
     }
     .supervisi-banner {
-      background: #f0fdfa;
-      border: 1px solid #99f6e4;
-      color: #115e59;
+      background: var(--supervisi-bg);
+      border: 1px solid var(--supervisi-border);
+      color: #4c1d95;
       padding: 8px 10px;
       border-radius: 8px;
       font-size: 12.5px;
@@ -287,6 +312,7 @@
       <!-- DAFTAR TIKET -->
       <div class="card">
         <h2 style="font-size:16.5px; margin-bottom:10px;">Daftar Kasus Pendampingan</h2>
+        <div id="notifSupervisiBox" class="hidden"></div>
         <div id="ticketsList">Memuat data...</div>
       </div>
     </div>
@@ -450,7 +476,11 @@
 
     async function loadTickets() {
       const wrap = document.getElementById("ticketsList");
+      const notifBox = document.getElementById("notifSupervisiBox");
       wrap.innerHTML = "Memuat daftar kasus...";
+      notifBox.classList.add("hidden");
+      notifBox.innerHTML = "";
+
       try {
         const res = await postApi({ action: "get_tickets", username: currentUser.username, password: currentPass });
         if (!res.ok) { wrap.innerHTML = `<div class="msg-err">${res.message}</div>`; return; }
@@ -463,20 +493,27 @@
 
         wrap.innerHTML = "";
         const userLevel = Number(currentUser.level) || 0;
+        let totalKasusAdaMasukan = 0;
 
         list.forEach(t => {
+          const logs = t.logs || [];
+          const hasSupervisi = logs.some(l =>
+            (l.catatan_umum || "").includes("[MASUKAN SUPERVISI") || l.aksi === "REKOMENDASI"
+          );
+          if (hasSupervisi) totalKasusAdaMasukan++;
+
           const card = document.createElement("div");
-          card.className = "ticket-card";
+          card.className = "ticket-card" + (hasSupervisi ? " ticket-has-supervisi" : "");
 
           const ticketLevel = Number(t.level_saat_ini) || 1;
           const isHigherLevel = userLevel > ticketLevel;
           const isPsikolog = userLevel === 6;
           const canUpdate = t.status !== "SELESAI";
 
-          const logsHtml = (t.logs || []).map(l => {
+          const logsHtml = logs.map(l => {
             const isSupervisiLog = (l.catatan_umum || "").includes("[MASUKAN SUPERVISI") || l.aksi === "REKOMENDASI";
             const kontenCatatan = isSupervisiLog
-              ? `<div class="supervisi-note"><strong>Arahan / Masukan Konselor:</strong><br/>${l.catatan_umum}</div>`
+              ? `<div class="supervisi-note"><strong>🔔 MASUKAN DARI LEVEL LEBIH TINGGI</strong><br/>${l.catatan_umum}</div>`
               : `<em>[${l.aksi}]</em> ${l.catatan_umum}`;
 
             return `
@@ -495,7 +532,8 @@
                 <span style="font-size:12.5px; color:var(--muted);">(${t.marhalah} • ${t.kelas_kamar || "-"})</span><br/>
                 <span style="font-size:12px; color:var(--muted);">ID: ${t.id_tiket} • Pelapor: ${t.pelapor_nama} • Posisi: <strong>${LEVEL_NAMES[t.level_saat_ini] || "Level " + t.level_saat_ini}</strong></span>
               </div>
-              <div>
+              <div style="text-align:right;">
+                ${hasSupervisi ? `<span class="badge b-SUPERVISI">🔔 ADA MASUKAN LEVEL ATAS</span> ` : ""}
                 <span class="badge b-${t.zona_triage}">TRIAGE ${t.zona_triage}</span>
                 <span class="badge b-${t.status}">${t.status}</span>
               </div>
@@ -504,7 +542,7 @@
               <strong>Ringkasan:</strong> ${t.ringkasan_masalah}<br/>
               <strong>Indikator Triage:</strong> ${t.indikator_triage}<br/>
               <strong>PFA Awal:</strong> ${t.tindakan_pfa_awal}
-              ${t.rekomendasi_akhir ? `<br/><strong style="color:var(--primary);">Rekomendasi Akhir:</strong> ${t.rekomendasi_akhir}` : ""}
+              ${t.rekomendasi_akhir ? `<br/><strong style="color:var(--supervisi);">Rekomendasi Akhir:</strong> ${t.rekomendasi_akhir}` : ""}
             </div>
             <div class="log-box">
               <strong>Riwayat Penanganan:</strong>
@@ -529,6 +567,11 @@
           `;
           wrap.appendChild(card);
         });
+
+        if (totalKasusAdaMasukan > 0) {
+          notifBox.className = "notif-supervisi-global";
+          notifBox.innerHTML = `<strong>🔔 Pemberitahuan:</strong> Ada <strong>${totalKasusAdaMasukan} kasus</strong> yang mendapat masukan/arahan dari Konselor Level Lebih Tinggi (ditandai warna ungu).`;
+        }
       } catch (e) {
         wrap.innerHTML = "<div class='msg-err'>Gagal memuat daftar kasus.</div>";
       }
